@@ -253,7 +253,7 @@ with tab_backtest:
                     title=f"{st.session_state.bt_symbol_result} — {side} setup — "
                           f"{pd.Timestamp(selected['entry_time']).strftime('%d %b %Y')}",
                     height=560, xaxis_rangeslider_visible=False,
-                    xaxis_title="Entry trading day (1H candles)", yaxis_title="Price (₹)",
+                    xaxis_title="Entry trading day (15-minute candles)", yaxis_title="Price (₹)",
                     legend_orientation="h"
                 )
                 st.plotly_chart(fig_day, use_container_width=True)
@@ -266,7 +266,7 @@ with tab_backtest:
             st.subheader("All identified setups — overview")
             overview = go.Figure(go.Candlestick(
                 x=h1.tail(500).index, open=h1.tail(500).Open, high=h1.tail(500).High,
-                low=h1.tail(500).Low, close=h1.tail(500).Close, name="1H"
+                low=h1.tail(500).Low, close=h1.tail(500).Close, name="15m"
             ))
             overview.update_layout(title="Recent historical price action", height=420,
                                    xaxis_rangeslider_visible=False)
@@ -277,7 +277,7 @@ with tab_backtest:
             st.download_button("Download backtest CSV", trades.to_csv(index=False).encode("utf-8"),
                                st.session_state.bt_symbol_result + "_mtf_backtest.csv", "text/csv")
 
-        st.info("Simulation assumptions: one trade at a time; entry at the 15-minute signal close; fixed configured R target; no brokerage, taxes or slippage; stop is assumed first if stop and target are both touched in the same hourly candle. Open trades at sample end are marked to the final close.")
+        st.info("Simulation assumptions: one trade at a time; entry at the 15-minute signal close; fixed configured R target; no brokerage, taxes or slippage; stop is assumed first if stop and target are both touched in the same 15-minute candle. Open trades at sample end are marked to the final close. Yahoo Finance 15-minute history is limited to approximately 60 days.")
 
 with tab_paper:
     st.subheader("Paper trading journal")
@@ -294,11 +294,11 @@ with tab_rules:
     st.markdown("""
 1. **Daily:** identify major supply and demand zones.
 2. **4H:** identify zones and require a same-side price overlap with a Daily zone.
-3. **1H:** use the latest completed hourly candle only; require bullish rejection for demand or bearish rejection for supply.
+3. **15-minute:** use the latest completed candle only; require bullish rejection for demand or bearish rejection for supply.
 4. **Entry:** latest available hourly close after confirmation.
 5. **Stop-loss:** outside the overlap boundary plus an ATR buffer.
 6. **Target:** at least 5R from entry. Setups failing this check are invalid.
-7. **No overlap:** no trade. **Overlap without 1H confirmation:** WATCH only.
+7. **No overlap:** no trade. **Overlap without 15-minute confirmation:** WATCH only.
 8. **Execution:** paper journal only; no broker orders are sent.
 """)
     st.warning("Yahoo Finance data may be delayed, incomplete, rate-limited, or unavailable for some NSE symbols. Validate data and signals before any live use.")
