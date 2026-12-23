@@ -5,7 +5,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from mtf_engine import analyze_symbol, find_zones
+from mtf_engine import analyze_symbol, find_zones, download_data
+from backtest_engine import run_backtest
 
 st.set_page_config(page_title="MTF | Supply & Demand", page_icon="📊", layout="wide")
 
@@ -27,7 +28,7 @@ if "paper_trades" not in st.session_state:
     st.session_state.paper_trades = []
 
 tab_scan, tab_chart, tab_paper, tab_rules = st.tabs(
-    ["Scanner", "Symbol analysis", "Paper journal", "Strategy rules"]
+    ["Scanner", "Symbol analysis", "Backtest", "Paper journal", "Strategy rules"]
 )
 
 def parse_symbols(raw: str) -> list[str]:
@@ -107,6 +108,82 @@ with tab_chart:
                               "state": "OPEN"})
                 st.session_state.paper_trades.append(trade)
                 st.success("Added to this session's paper journal.")
+
+
+with tab_backtest:
+    st.subheader("Historical walk-forward backtest")
+    st.caption("Daily/4H overlap plus completed 1H rejection. Historical signals are replayed without using later candles to form the zones.")
+    bt_symbol = st.text_input("Backtest NSE symbol", "RELIANCE", key="bt_symbol")
+    bt_period = st.selectbox("Backtest data period", ["730d", "365d", "180d"], key="bt_period")
+    bt_limit = st.slider("Maximum hourly candles to replay", 500, 2500, 1800, 100)
+    if st.button("Run historical backtest", type="primary", key="run_backtest"):
+        try:
+            with st.spinner("Downloading data and replaying historical candles..."):
+                d, h4, h1 = download_data(bt_symbol, bt_period)
+                trades, curve = run_backtest(bt_symbol.upper(), d, h1,
+                                             min_rr=min_rr, atr_buffer=atr_buffer,
+                                             max_bars=bt_limit)
+            st.session_state.bt_trades = trades
+            st.session_state.bt_curve = curve
+            st.session_state.bt_data = (d, h4, h1)
+            st.session_state.bt_symbol_result = bt_symbol.upper()
+        except Exception as exc:
+            st.error(f"Backtest failed: {exc}")
+
+    if "bt_trades" in st.session_state:
+        trades = st.session_state.bt_trades
+        if trades.empty:
+            st.warning("No qualifying overlap-and-rejection setups were found in this sample.")
+        else:
+            closed = trades[trades["result"].isin(["WIN", "LOSS"])]
+            wins = int((closed["result"] == "WIN").sum())
+            win_rate = wins / len(closed) * 100 if len(closed) else 0.0
+            net_r = float(closed["R_multiple"].sum())
+            gross_profit = float(closed.loc[closed["R_multiple"] > 0, "R_multiple"].sum())
+            gross_loss = abs(float(closed.loc[closed["R_multiple"] < 0, "R_multiple"].sum()))
+            pf = gross_profit / gross_loss if gross_loss else (float("inf") if gross_profit else 0.0)
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Closed trades", len(closed))
+            m2.metric("Win rate", f"{win_rate:.1f}%")
+            m3.metric("Net result", f"{net_r:.2f}R")
+            m4.metric("Profit factor", "∞" if pf == float("inf") else f"{pf:.2f}")
+
+            curve = st.session_state.bt_curve
+            if not curve.empty:
+                eq = go.Figure(go.Scatter(x=curve["trade"], y=curve["equity_R"],
+                                          mode="lines+markers", name="Cumulative R"))
+                eq.update_layout(title="Backtest equity curve", height=350,
+                                 xaxis_title="Closed trade", yaxis_title="Cumulative R")
+                st.plotly_chart(eq, use_container_width=True)
+
+            st.subheader("Identified patterns and trade results")
+            d, h4, h1 = st.session_state.bt_data
+            view = h1.tail(300)
+            pattern = go.Figure(go.Candlestick(x=view.index, open=view.Open, high=view.High,
+                                               low=view.Low, close=view.Close, name="1H"))
+            for _, trade in trades.tail(30).iterrows():
+                pattern.add_hrect(y0=float(trade["zone_low"]), y1=float(trade["zone_high"]),
+                                  fillcolor="rgba(35,150,90,0.10)" if trade["side"] == "BUY"
+                                  else "rgba(210,65,65,0.10)", line_width=0)
+                pattern.add_trace(go.Scatter(
+                    x=[trade["entry_time"]], y=[trade["entry"]], mode="markers",
+                    marker=dict(symbol="triangle-up" if trade["side"] == "BUY" else "triangle-down", size=12),
+                    name=trade["side"] + " entry"
+                ))
+                pattern.add_trace(go.Scatter(
+                    x=[trade["exit_time"]], y=[trade["exit"]], mode="markers",
+                    marker=dict(symbol="x", size=10), name=trade["result"]
+                ))
+            pattern.update_layout(title=st.session_state.bt_symbol_result + " — Daily/4H overlap patterns",
+                                  height=560, xaxis_rangeslider_visible=False)
+            st.plotly_chart(pattern, use_container_width=True)
+
+            st.subheader("Trade log")
+            st.dataframe(trades, use_container_width=True, hide_index=True)
+            st.download_button("Download backtest CSV", trades.to_csv(index=False).encode("utf-8"),
+                               st.session_state.bt_symbol_result + "_mtf_backtest.csv", "text/csv")
+
+        st.info("Simulation assumptions: one trade at a time; entry at the 1H signal close; fixed configured R target; no brokerage, taxes or slippage; stop is assumed first if stop and target are both touched in the same hourly candle. Open trades at sample end are marked to the final close.")
 
 with tab_paper:
     st.subheader("Paper trading journal")
