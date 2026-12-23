@@ -45,7 +45,7 @@ def normalize_symbol(symbol: str) -> str:
 
 def download_data(symbol: str, period: str = "60d") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     ticker = normalize_symbol(symbol)
-    intraday = yf.download(ticker, period="60d", interval="5m", auto_adjust=True,
+    intraday = yf.download(ticker, period=period, interval="5m", auto_adjust=True,
                          progress=False, threads=False)
     daily = yf.download(ticker, period="5y", interval="1d", auto_adjust=True,
                         progress=False, threads=False)
