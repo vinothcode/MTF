@@ -87,7 +87,7 @@ def run_backtest(symbol: str, daily: pd.DataFrame, intraday: pd.DataFrame,
         ):
             i += 1
             continue
-        candle = h1.iloc[i]
+        candle = bars.iloc[i]
         if not _rejection(candle, side, zlow, zhigh):
             i += 1
             continue
@@ -104,9 +104,9 @@ def run_backtest(symbol: str, daily: pd.DataFrame, intraday: pd.DataFrame,
         exit_price = None
         exit_time = None
         outcome = "OPEN"
-        exit_i = len(h1) - 1
-        for j in range(i + 1, len(h1)):
-            bar = h1.iloc[j]
+        exit_i = len(bars) - 1
+        for j in range(i + 1, len(bars)):
+            bar = bars.iloc[j]
             if side == "BUY":
                 hit_stop = float(bar["Low"]) <= stop
                 hit_target = float(bar["High"]) >= target
@@ -121,11 +121,11 @@ def run_backtest(symbol: str, daily: pd.DataFrame, intraday: pd.DataFrame,
                 exit_price, outcome, exit_i = target, "WIN", j
                 break
         if exit_price is None:
-            exit_price = float(h1["Close"].iloc[-1])
+            exit_price = float(bars["Close"].iloc[-1])
             outcome = "OPEN"
         pnl_r = ((exit_price - entry) / risk) if side == "BUY" else ((entry - exit_price) / risk)
         trades.append({
-            "symbol": symbol, "side": side, "entry_time": ts, "exit_time": h1.index[exit_i],
+            "symbol": symbol, "side": side, "entry_time": ts, "exit_time": bars.index[exit_i],
             "entry": entry, "stop": stop, "target": target, "exit": exit_price,
             "zone_low": zlow, "zone_high": zhigh, "result": outcome,
             "daily_trend": daily_trend, "h4_trend": h4_trend,
