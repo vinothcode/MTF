@@ -32,7 +32,7 @@ def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
     i = 350
     while i < len(h1) - 2:
         ts = h1.index[i]
-        d_hist = daily.loc[daily.index <= ts]
+        d_hist = daily.loc[daily.index < ts.normalize()]
         h_hist = h1.iloc[:i + 1]
         if len(d_hist) < 40 or len(h_hist) < 100:
             i += 1
