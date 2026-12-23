@@ -156,27 +156,89 @@ with tab_backtest:
                                  xaxis_title="Closed trade", yaxis_title="Cumulative R")
                 st.plotly_chart(eq, use_container_width=True)
 
-            st.subheader("Identified patterns and trade results")
+            st.subheader("Individual historical setup charts")
             d, h4, h1 = st.session_state.bt_data
-            view = h1.tail(300)
-            pattern = go.Figure(go.Candlestick(x=view.index, open=view.Open, high=view.High,
-                                               low=view.Low, close=view.Close, name="1H"))
-            for _, trade in trades.tail(30).iterrows():
-                pattern.add_hrect(y0=float(trade["zone_low"]), y1=float(trade["zone_high"]),
-                                  fillcolor="rgba(35,150,90,0.10)" if trade["side"] == "BUY"
-                                  else "rgba(210,65,65,0.10)", line_width=0)
-                pattern.add_trace(go.Scatter(
-                    x=[trade["entry_time"]], y=[trade["entry"]], mode="markers",
-                    marker=dict(symbol="triangle-up" if trade["side"] == "BUY" else "triangle-down", size=12),
-                    name=trade["side"] + " entry"
+            # One chart per identified historical setup, focused on its entry trading day.
+            chart_rows = trades.reset_index(drop=True).copy()
+            chart_rows["chart_label"] = chart_rows.apply(
+                lambda row: f"{pd.Timestamp(row['entry_time']).strftime('%Y-%m-%d %H:%M')} | "
+                            f"{row['side']} | {row['result']} | {row['R_multiple']:+.2f}R", axis=1)
+            selected_label = st.selectbox(
+                "Select an identified historical setup",
+                chart_rows["chart_label"].tolist(),
+                index=len(chart_rows) - 1,
+                key="bt_selected_pattern"
+            )
+            selected = chart_rows.loc[chart_rows["chart_label"] == selected_label].iloc[0]
+            entry_ts = pd.Timestamp(selected["entry_time"])
+            if h1.index.tz is not None and entry_ts.tzinfo is None:
+                entry_ts = entry_ts.tz_localize(h1.index.tz)
+            elif h1.index.tz is None and entry_ts.tzinfo is not None:
+                entry_ts = entry_ts.tz_localize(None)
+            day_start = entry_ts.normalize()
+            day_end = day_start + pd.Timedelta(days=1)
+            day_view = h1.loc[(h1.index >= day_start) & (h1.index < day_end)].copy()
+            # Include the preceding session's candles if the data feed has few bars for the entry date.
+            if len(day_view) < 3:
+                day_view = h1.loc[h1.index <= entry_ts].tail(12)
+            if day_view.empty:
+                st.warning("No hourly candles are available for the selected entry day.")
+            else:
+                side = str(selected["side"])
+                zone_low = float(selected["zone_low"])
+                zone_high = float(selected["zone_high"])
+                entry_price = float(selected["entry"])
+                stop_price = float(selected["stop"])
+                target_price = float(selected["target"])
+                fig_day = go.Figure(go.Candlestick(
+                    x=day_view.index, open=day_view.Open, high=day_view.High,
+                    low=day_view.Low, close=day_view.Close, name="1H candles"
                 ))
-                pattern.add_trace(go.Scatter(
-                    x=[trade["exit_time"]], y=[trade["exit"]], mode="markers",
-                    marker=dict(symbol="x", size=10), name=trade["result"]
+                zone_color = "rgba(35,150,90,0.20)" if side == "BUY" else "rgba(210,65,65,0.20)"
+                fig_day.add_hrect(y0=zone_low, y1=zone_high, fillcolor=zone_color,
+                                  line_width=1, line_color="green" if side == "BUY" else "red",
+                                  annotation_text="Daily / 4H overlap zone")
+                fig_day.add_hline(y=entry_price, line_dash="solid", line_color="blue",
+                                  annotation_text=f"Entry ₹{entry_price:.2f}")
+                fig_day.add_hline(y=stop_price, line_dash="dash", line_color="red",
+                                  annotation_text=f"Stop ₹{stop_price:.2f}")
+                fig_day.add_hline(y=target_price, line_dash="dash", line_color="green",
+                                  annotation_text=f"Target ₹{target_price:.2f}")
+                fig_day.add_trace(go.Scatter(
+                    x=[selected["entry_time"]], y=[entry_price], mode="markers+text",
+                    text=["ENTRY"], textposition="top center",
+                    marker=dict(symbol="triangle-up" if side == "BUY" else "triangle-down",
+                                size=15, color="blue"), name="Entry"
                 ))
-            pattern.update_layout(title=st.session_state.bt_symbol_result + " — Daily/4H overlap patterns",
-                                  height=560, xaxis_rangeslider_visible=False)
-            st.plotly_chart(pattern, use_container_width=True)
+                exit_ts = pd.Timestamp(selected["exit_time"])
+                if exit_ts.date() == pd.Timestamp(selected["entry_time"]).date():
+                    fig_day.add_trace(go.Scatter(
+                        x=[selected["exit_time"]], y=[float(selected["exit"])],
+                        mode="markers+text", text=["EXIT"], textposition="bottom center",
+                        marker=dict(symbol="x", size=13, color="black"), name="Exit"
+                    ))
+                fig_day.update_layout(
+                    title=f"{st.session_state.bt_symbol_result} — {side} setup — "
+                          f"{pd.Timestamp(selected['entry_time']).strftime('%d %b %Y')}",
+                    height=560, xaxis_rangeslider_visible=False,
+                    xaxis_title="Entry trading day (1H candles)", yaxis_title="Price (₹)",
+                    legend_orientation="h"
+                )
+                st.plotly_chart(fig_day, use_container_width=True)
+                st.caption(
+                    f"Entry: {pd.Timestamp(selected['entry_time'])} | "
+                    f"Exit: {pd.Timestamp(selected['exit_time'])} | "
+                    f"Outcome: {selected['result']} | Return: {float(selected['R_multiple']):+.2f}R"
+                )
+
+            st.subheader("All identified setups — overview")
+            overview = go.Figure(go.Candlestick(
+                x=h1.tail(500).index, open=h1.tail(500).Open, high=h1.tail(500).High,
+                low=h1.tail(500).Low, close=h1.tail(500).Close, name="1H"
+            ))
+            overview.update_layout(title="Recent historical price action", height=420,
+                                   xaxis_rangeslider_visible=False)
+            st.plotly_chart(overview, use_container_width=True)
 
             st.subheader("Trade log")
             st.dataframe(trades, use_container_width=True, hide_index=True)
