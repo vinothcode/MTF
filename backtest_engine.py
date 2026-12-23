@@ -8,7 +8,7 @@ from mtf_engine import atr, find_zones, best_overlap
 
 
 def _resample_4h(intraday: pd.DataFrame) -> pd.DataFrame:
-    return hourly.resample("4h", origin="start_day").agg({
+    return intraday.resample("4h", origin="start_day").agg({
         "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"
     }).dropna()
 
@@ -20,7 +20,7 @@ def _daily_history_before(daily: pd.DataFrame, bar_timestamp) -> pd.DataFrame:
     if d_index.tz is not None:
         d_index = d_index.tz_localize(None)
     d.index = d_index.astype("datetime64[ns]")
-    cutoff = pd.Timestamp(hourly_timestamp)
+    cutoff = pd.Timestamp(bar_timestamp)
     if cutoff.tzinfo is not None:
         cutoff = cutoff.tz_localize(None)
     cutoff = cutoff.normalize().to_datetime64().astype("datetime64[ns]")
@@ -54,25 +54,25 @@ def _rejection(candle: pd.Series, side: str, low: float, high: float) -> bool:
     return bool(touched and candle["Close"] < candle["Open"] and upper >= body * 0.5)
 
 
-def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
+def run_backtest(symbol: str, daily: pd.DataFrame, intraday: pd.DataFrame,
                  min_rr: float = 5.0, atr_buffer: float = 0.25,
-                 max_bars: int = 2500,
+                 max_bars: int = 5000,
                  require_trend_alignment: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
     """No-lookahead walk-forward simulation on 5-minute bars. Entries occur at signal-bar close."""
-    bars = hourly.tail(max_bars).copy()
+    bars = intraday.tail(max_bars).copy()
     trades = []
     i = 350
-    while i < len(h1) - 2:
-        ts = h1.index[i]
+    while i < len(bars) - 2:
+        ts = bars.index[i]
         d_hist = _daily_history_before(daily, ts)
-        h_hist = h1.iloc[:i + 1]
+        h_hist = bars.iloc[:i + 1]
         if len(d_hist) < 40 or len(h_hist) < 100:
             i += 1
             continue
         h4_hist = _resample_4h(h_hist)
         dz = find_zones(d_hist, "Daily", lookback=250)
         hz = find_zones(h4_hist, "4H", lookback=350)
-        price = float(h1["Close"].iloc[i])
+        price = float(bars["Close"].iloc[i])
         overlap = best_overlap(dz, hz, price)
         if overlap is None:
             i += 1
