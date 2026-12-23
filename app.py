@@ -17,7 +17,7 @@ with st.sidebar:
     st.header("Scanner settings")
     symbols_text = st.text_area("NSE symbols (comma or line separated)",
                                 "RELIANCE, TCS, HDFCBANK, INFY, ICICIBANK")
-    period = st.selectbox("15-minute history", ["60d", "30d", "15d"], index=0)
+    period = st.selectbox("5-minute history", ["60d", "30d", "15d"], index=0)
     min_rr = st.number_input("Minimum risk/reward", min_value=5.0, max_value=10.0,
                              value=5.0, step=0.5)
     atr_buffer = st.number_input("Stop ATR buffer", min_value=0.0, max_value=2.0,
@@ -70,9 +70,9 @@ with tab_chart:
     symbol = st.text_input("NSE symbol", "RELIANCE")
     if st.button("Analyze symbol", key="single_analyze"):
         try:
-            setup, (daily, h4, 5-minute) = analyze_symbol(symbol, period, min_rr, atr_buffer)
+            setup, (daily, h4, intraday) = analyze_symbol(symbol, period, min_rr, atr_buffer)
             st.session_state.single_setup = setup.as_dict()
-            st.session_state.single_data = (daily, h4, hourly)
+            st.session_state.single_data = (daily, h4, intraday)
         except Exception as exc:
             st.error(str(exc))
     if "single_setup" in st.session_state:
@@ -83,8 +83,8 @@ with tab_chart:
         c1.metric("Entry", "—" if pd.isna(setup["entry"]) else f"₹{setup['entry']:.2f}")
         c2.metric("Stop-loss", "—" if pd.isna(setup["stop"]) else f"₹{setup['stop']:.2f}")
         c3.metric("Target", "—" if pd.isna(setup["target"]) else f"₹{setup['target']:.2f}")
-        daily, h4, hourly = st.session_state.single_data
-        view = hourly.tail(120)
+        daily, h4, intraday = st.session_state.single_data
+        view = intraday.tail(120)
         fig = go.Figure(data=[go.Candlestick(x=view.index, open=view.Open, high=view.High,
                                               low=view.Low, close=view.Close, name="5m")])
         if pd.notna(setup["zone_low"]) and pd.notna(setup["zone_high"]):
@@ -98,7 +98,7 @@ with tab_chart:
             fig.add_hline(y=setup["target"], line_dash="dash", line_color="green",
                           annotation_text="Target")
         fig.update_layout(height=520, xaxis_rangeslider_visible=False,
-                          title=f"{symbol.upper()} — 15-minute chart")
+                          title=f"{symbol.upper()} — 5-minute chart")
         st.plotly_chart(fig, use_container_width=True)
         if setup["status"] == "TRADE":
             qty = st.number_input("Paper quantity", min_value=1, value=1, step=1)
@@ -112,7 +112,7 @@ with tab_chart:
 
 with tab_backtest:
     st.subheader("Historical walk-forward backtest")
-    st.caption("Experiment C: require Daily and 4H swing structure to agree with the trade direction, in addition to zone overlap and completed 15-minute rejection. Baseline is run alongside for comparison.")
+    st.caption("Experiment C: require Daily and 4H swing structure to agree with the trade direction, in addition to zone overlap and completed 5-minute rejection. Baseline is run alongside for comparison.")
     bt_symbol = st.text_input("Backtest NSE symbol", "RELIANCE", key="bt_symbol")
     bt_period = st.selectbox("Backtest data period", ["60d", "30d", "15d"], key="bt_period")
     bt_limit = st.slider("Maximum 5-minute candles to replay", 500, 10000, 5000, 250)
@@ -157,8 +157,8 @@ with tab_backtest:
 
         st.subheader("Experiment C — baseline comparison")
         comparison = pd.DataFrame([
-            {"Model": "A — Original overlap + 15m rejection", **backtest_stats(baseline)},
-            {"Model": "C — Daily + 4H trend alignment + 15m", **backtest_stats(filtered)}
+            {"Model": "A — Original overlap + 5m rejection", **backtest_stats(baseline)},
+            {"Model": "C — Daily + 4H trend alignment + 5m", **backtest_stats(filtered)}
         ])
         st.dataframe(comparison, use_container_width=True, hide_index=True)
         st.caption("Trend classification uses the two latest confirmed swing highs and swing lows: higher highs + higher lows = bullish; lower highs + lower lows = bearish. Mixed structure is neutral and is filtered out in Experiment C.")
@@ -224,7 +224,7 @@ with tab_backtest:
                 target_price = float(selected["target"])
                 fig_day = go.Figure(go.Candlestick(
                     x=day_view.index, open=day_view.Open, high=day_view.High,
-                    low=day_view.Low, close=day_view.Close, name="15-minute candles"
+                    low=day_view.Low, close=day_view.Close, name="5-minute candles"
                 ))
                 zone_color = "rgba(35,150,90,0.20)" if side == "BUY" else "rgba(210,65,65,0.20)"
                 fig_day.add_hrect(y0=zone_low, y1=zone_high, fillcolor=zone_color,
@@ -277,7 +277,7 @@ with tab_backtest:
             st.download_button("Download backtest CSV", trades.to_csv(index=False).encode("utf-8"),
                                st.session_state.bt_symbol_result + "_mtf_backtest.csv", "text/csv")
 
-        st.info("Simulation assumptions: one trade at a time; entry at the 15-minute signal close; fixed configured R target; no brokerage, taxes or slippage; stop is assumed first if stop and target are both touched in the same 15-minute candle. Open trades at sample end are marked to the final close. Yahoo Finance 15-minute history is limited to approximately 60 days.")
+        st.info("Simulation assumptions: one trade at a time; entry at the 5-minute signal close; fixed configured R target; no brokerage, taxes or slippage; stop is assumed first if stop and target are both touched in the same 5-minute candle. Open trades at sample end are marked to the final close. Yahoo Finance 15-minute history is limited to approximately 60 days.")
 
 with tab_paper:
     st.subheader("Paper trading journal")
@@ -294,11 +294,11 @@ with tab_rules:
     st.markdown("""
 1. **Daily:** identify major supply and demand zones.
 2. **4H:** identify zones and require a same-side price overlap with a Daily zone.
-3. **15-minute:** use the latest completed candle only; require bullish rejection for demand or bearish rejection for supply.
+3. **5-minute:** use the latest completed candle only; require bullish rejection for demand or bearish rejection for supply.
 4. **Entry:** latest completed 5-minute candle close after confirmation.
 5. **Stop-loss:** outside the overlap boundary plus an ATR buffer.
 6. **Target:** at least 5R from entry. Setups failing this check are invalid.
-7. **No overlap:** no trade. **Overlap without 15-minute confirmation:** WATCH only.
+7. **No overlap:** no trade. **Overlap without 5-minute confirmation:** WATCH only.
 8. **Execution:** paper journal only; no broker orders are sent.
 """)
     st.warning("Yahoo Finance data may be delayed, incomplete, rate-limited, or unavailable for some NSE symbols. Validate data and signals before any live use.")
