@@ -112,7 +112,7 @@ with tab_chart:
 
 with tab_backtest:
     st.subheader("Historical walk-forward backtest")
-    st.caption("Daily/4H overlap plus completed 1H rejection. Historical signals are replayed without using later candles to form the zones.")
+    st.caption("Experiment C: require Daily and 4H swing structure to agree with the trade direction, in addition to zone overlap and completed 1H rejection. Baseline is run alongside for comparison.")
     bt_symbol = st.text_input("Backtest NSE symbol", "RELIANCE", key="bt_symbol")
     bt_period = st.selectbox("Backtest data period", ["730d", "365d", "180d"], key="bt_period")
     bt_limit = st.slider("Maximum hourly candles to replay", 500, 2500, 1800, 100)
@@ -120,18 +120,50 @@ with tab_backtest:
         try:
             with st.spinner("Downloading data and replaying historical candles..."):
                 d, h4, h1 = download_data(bt_symbol, bt_period)
-                trades, curve = run_backtest(bt_symbol.upper(), d, h1,
-                                             min_rr=min_rr, atr_buffer=atr_buffer,
-                                             max_bars=bt_limit)
-            st.session_state.bt_trades = trades
-            st.session_state.bt_curve = curve
+                baseline_trades, baseline_curve = run_backtest(
+                    bt_symbol.upper(), d, h1, min_rr=min_rr,
+                    atr_buffer=atr_buffer, max_bars=bt_limit,
+                    require_trend_alignment=False
+                )
+                aligned_trades, aligned_curve = run_backtest(
+                    bt_symbol.upper(), d, h1, min_rr=min_rr,
+                    atr_buffer=atr_buffer, max_bars=bt_limit,
+                    require_trend_alignment=True
+                )
+            st.session_state.bt_baseline_trades = baseline_trades
+            st.session_state.bt_baseline_curve = baseline_curve
+            st.session_state.bt_trades = aligned_trades
+            st.session_state.bt_curve = aligned_curve
             st.session_state.bt_data = (d, h4, h1)
             st.session_state.bt_symbol_result = bt_symbol.upper()
         except Exception as exc:
             st.error(f"Backtest failed: {exc}")
 
     if "bt_trades" in st.session_state:
-        trades = st.session_state.bt_trades
+        baseline = st.session_state.bt_baseline_trades
+        filtered = st.session_state.bt_trades
+
+        def backtest_stats(frame):
+            closed_frame = frame[frame["result"].isin(["WIN", "LOSS"])] if not frame.empty else frame
+            count = len(closed_frame)
+            win_count = int((closed_frame["result"] == "WIN").sum()) if count else 0
+            gross_win = float(closed_frame.loc[closed_frame["R_multiple"] > 0, "R_multiple"].sum()) if count else 0.0
+            gross_loss = abs(float(closed_frame.loc[closed_frame["R_multiple"] < 0, "R_multiple"].sum())) if count else 0.0
+            pf_value = gross_win / gross_loss if gross_loss else (float("inf") if gross_win else 0.0)
+            return {"Trades": count, "Wins": win_count,
+                    "Win rate %": round(win_count / count * 100, 2) if count else 0.0,
+                    "Net R": round(float(closed_frame["R_multiple"].sum()), 2) if count else 0.0,
+                    "Profit factor": round(pf_value, 2) if pf_value != float("inf") else "∞"}
+
+        st.subheader("Experiment C — baseline comparison")
+        comparison = pd.DataFrame([
+            {"Model": "A — Original overlap + 1H rejection", **backtest_stats(baseline)},
+            {"Model": "C — Daily + 4H trend alignment", **backtest_stats(filtered)}
+        ])
+        st.dataframe(comparison, use_container_width=True, hide_index=True)
+        st.caption("Trend classification uses the two latest confirmed swing highs and swing lows: higher highs + higher lows = bullish; lower highs + lower lows = bearish. Mixed structure is neutral and is filtered out in Experiment C.")
+
+        trades = filtered
         if trades.empty:
             st.warning("No qualifying overlap-and-rejection setups were found in this sample.")
         else:
