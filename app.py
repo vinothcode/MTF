@@ -11,7 +11,7 @@ from backtest_engine import run_backtest
 st.set_page_config(page_title="MTF | Supply & Demand", page_icon="📊", layout="wide")
 
 st.title("MTF — Multi-Timeframe Supply & Demand")
-st.caption("Daily zone → 4H overlap → completed 15-minute rejection → minimum 1:5 risk/reward")
+st.caption("Daily zone → 4H overlap → completed 5-minute rejection → minimum 1:5 risk/reward")
 
 with st.sidebar:
     st.header("Scanner settings")
@@ -70,7 +70,7 @@ with tab_chart:
     symbol = st.text_input("NSE symbol", "RELIANCE")
     if st.button("Analyze symbol", key="single_analyze"):
         try:
-            setup, (daily, h4, hourly) = analyze_symbol(symbol, period, min_rr, atr_buffer)
+            setup, (daily, h4, 5-minute) = analyze_symbol(symbol, period, min_rr, atr_buffer)
             st.session_state.single_setup = setup.as_dict()
             st.session_state.single_data = (daily, h4, hourly)
         except Exception as exc:
@@ -86,7 +86,7 @@ with tab_chart:
         daily, h4, hourly = st.session_state.single_data
         view = hourly.tail(120)
         fig = go.Figure(data=[go.Candlestick(x=view.index, open=view.Open, high=view.High,
-                                              low=view.Low, close=view.Close, name="15m")])
+                                              low=view.Low, close=view.Close, name="5m")])
         if pd.notna(setup["zone_low"]) and pd.notna(setup["zone_high"]):
             fig.add_hrect(y0=setup["zone_low"], y1=setup["zone_high"],
                           fillcolor="rgba(30,160,90,0.18)" if setup["side"] == "BUY"
@@ -115,7 +115,7 @@ with tab_backtest:
     st.caption("Experiment C: require Daily and 4H swing structure to agree with the trade direction, in addition to zone overlap and completed 15-minute rejection. Baseline is run alongside for comparison.")
     bt_symbol = st.text_input("Backtest NSE symbol", "RELIANCE", key="bt_symbol")
     bt_period = st.selectbox("Backtest data period", ["60d", "30d", "15d"], key="bt_period")
-    bt_limit = st.slider("Maximum hourly candles to replay", 500, 2500, 1800, 100)
+    bt_limit = st.slider("Maximum 5-minute candles to replay", 500, 10000, 5000, 250)
     if st.button("Run historical backtest", type="primary", key="run_backtest"):
         try:
             with st.spinner("Downloading data and replaying historical candles..."):
@@ -214,7 +214,7 @@ with tab_backtest:
             if len(day_view) < 3:
                 day_view = h1.loc[h1.index <= entry_ts].tail(12)
             if day_view.empty:
-                st.warning("No hourly candles are available for the selected entry day.")
+                st.warning("No 5-minute candles are available for the selected entry day.")
             else:
                 side = str(selected["side"])
                 zone_low = float(selected["zone_low"])
@@ -295,7 +295,7 @@ with tab_rules:
 1. **Daily:** identify major supply and demand zones.
 2. **4H:** identify zones and require a same-side price overlap with a Daily zone.
 3. **15-minute:** use the latest completed candle only; require bullish rejection for demand or bearish rejection for supply.
-4. **Entry:** latest available hourly close after confirmation.
+4. **Entry:** latest completed 5-minute candle close after confirmation.
 5. **Stop-loss:** outside the overlap boundary plus an ATR buffer.
 6. **Target:** at least 5R from entry. Setups failing this check are invalid.
 7. **No overlap:** no trade. **Overlap without 15-minute confirmation:** WATCH only.
