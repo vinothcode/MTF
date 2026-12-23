@@ -154,6 +154,74 @@ def _intraday_confirmation(intraday: pd.DataFrame, side: str, low: float, high: 
     return touched and candle["Close"] < candle["Open"] and upper_wick >= body * 0.5
 
 
+
+def detect_harmonic_patterns(intraday: pd.DataFrame, lookback: int = 240) -> list[dict]:
+    """Detect completed XABCD harmonic structures from confirmed 5-minute swing pivots."""
+    data = intraday.tail(lookback)
+    if len(data) < 30:
+        return []
+    highs, lows = data["High"].to_numpy(), data["Low"].to_numpy()
+    pivots = []
+    width = 3
+    for i in range(width, len(data) - width):
+        is_high = highs[i] >= max(highs[i-width:i+width+1])
+        is_low = lows[i] <= min(lows[i-width:i+width+1])
+        if is_high and is_low:
+            continue
+        if is_high:
+            pivots.append((i, float(highs[i]), "H"))
+        elif is_low:
+            pivots.append((i, float(lows[i]), "L"))
+    # Keep alternating pivots, retaining the more extreme point in a same-side run.
+    alternating = []
+    for p in pivots:
+        if alternating and alternating[-1][2] == p[2]:
+            if (p[1] > alternating[-1][1]) if p[2] == "H" else (p[1] < alternating[-1][1]):
+                alternating[-1] = p
+        else:
+            alternating.append(p)
+    if len(alternating) < 5:
+        return []
+    patterns = []
+    # Evaluate recent XABCD windows, allowing a completed pattern per D pivot.
+    for end in range(4, len(alternating)):
+        pts = alternating[end-4:end+1]
+        kinds = "".join(p[2] for p in pts)
+        if kinds not in ("HLHLH", "LHLHL"):
+            continue
+        X, A, B, C, D = pts
+        xa, ab, bc, cd = abs(A[1]-X[1]), abs(B[1]-A[1]), abs(C[1]-B[1]), abs(D[1]-C[1])
+        ad = abs(D[1]-A[1])
+        if min(xa, ab, bc, cd) <= 0:
+            continue
+        r_ab, r_bc, r_cd, r_ad = ab/xa, bc/ab, cd/bc, ad/xa
+        name = None
+        # Ratio bands are deliberately tolerant for noisy 5-minute candles.
+        if 0.58 <= r_ab <= 0.68 and 0.35 <= r_bc <= 0.90 and 1.10 <= r_cd <= 1.75 and 0.72 <= r_ad <= 0.86:
+            name = "Gartley"
+        elif 0.35 <= r_ab <= 0.55 and 0.35 <= r_bc <= 0.90 and 1.50 <= r_cd <= 2.90 and 0.82 <= r_ad <= 0.95:
+            name = "Bat"
+        elif 0.72 <= r_ab <= 0.88 and 0.35 <= r_bc <= 0.90 and 1.50 <= r_cd <= 2.90 and 1.20 <= r_ad <= 1.75:
+            name = "Butterfly"
+        elif 0.35 <= r_ab <= 0.70 and 0.35 <= r_bc <= 0.90 and 2.00 <= r_cd <= 4.00 and 1.45 <= r_ad <= 1.80:
+            name = "Crab"
+        elif 0.35 <= r_ab <= 0.70 and 1.00 <= r_bc <= 1.70 and 1.00 <= r_cd <= 2.00:
+            name = "Shark"
+        if name:
+            patterns.append({
+                "name": name, "points": [(data.index[p[0]], p[1]) for p in pts],
+                "side": "BUY" if kinds == "LHLHL" else "SELL",
+                "completion_time": data.index[D[0]], "completion_price": D[1],
+                "ratios": {"AB_XA": round(r_ab, 3), "BC_AB": round(r_bc, 3),
+                           "CD_BC": round(r_cd, 3), "AD_XA": round(r_ad, 3)}
+            })
+    # Deduplicate by D timestamp and pattern; keep the latest 12 completed patterns.
+    unique = {}
+    for p in patterns:
+        unique[(p["name"], p["completion_time"])] = p
+    return list(unique.values())[-12:]
+
+
 def analyze(symbol: str, daily: pd.DataFrame, h4: pd.DataFrame,
             intraday: pd.DataFrame, min_rr: float = 5.0,
             atr_buffer: float = 0.25) -> Setup:
