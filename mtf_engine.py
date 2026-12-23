@@ -1,4 +1,4 @@
-"""Daily / 4H supply-demand overlap with 1H rejection confirmation."""
+"""Daily / 4H supply-demand overlap with 15-minute rejection confirmation."""
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
@@ -43,9 +43,9 @@ def normalize_symbol(symbol: str) -> str:
     return s if s.endswith(".NS") else f"{s}.NS"
 
 
-def download_data(symbol: str, period: str = "730d") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def download_data(symbol: str, period: str = "60d") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     ticker = normalize_symbol(symbol)
-    hourly = yf.download(ticker, period=period, interval="1h", auto_adjust=True,
+    hourly = yf.download(ticker, period="60d", interval="15m", auto_adjust=True,
                          progress=False, threads=False)
     daily = yf.download(ticker, period="5y", interval="1d", auto_adjust=True,
                         progress=False, threads=False)
@@ -53,7 +53,7 @@ def download_data(symbol: str, period: str = "730d") -> tuple[pd.DataFrame, pd.D
     daily = _clean_ohlcv(daily)
     if hourly.empty or daily.empty:
         raise ValueError(f"No Yahoo Finance data returned for {ticker}. Check the symbol or try again.")
-    # NSE session data are resampled to 4-hour buckets; incomplete final bucket is dropped.
+    # 15-minute intraday data are resampled to approximate 4-hour buckets.
     four_hour = hourly.resample("4h", origin="start_day").agg({
         "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"
     }).dropna()
@@ -140,7 +140,7 @@ def best_overlap(daily_zones: list[Zone], h4_zones: list[Zone],
     return kind, low, high, dz, hz
 
 
-def _hourly_confirmation(hourly: pd.DataFrame, side: str, low: float, high: float) -> bool:
+def _intraday_confirmation(hourly: pd.DataFrame, side: str, low: float, high: float) -> bool:
     # Use the latest completed hourly candle, not a still-forming candle.
     if len(hourly) < 3:
         return False
@@ -155,7 +155,7 @@ def _hourly_confirmation(hourly: pd.DataFrame, side: str, low: float, high: floa
 
 
 def analyze(symbol: str, daily: pd.DataFrame, h4: pd.DataFrame,
-            hourly: pd.DataFrame, min_rr: float = 3.0,
+            hourly: pd.DataFrame, min_rr: float = 5.0,
             atr_buffer: float = 0.25) -> Setup:
     price = float(hourly["Close"].iloc[-1])
     dz = find_zones(daily, "Daily", lookback=250)
@@ -166,10 +166,10 @@ def analyze(symbol: str, daily: pd.DataFrame, h4: pd.DataFrame,
                      np.nan, np.nan, "No nearby same-side Daily / 4H zone overlap.")
     kind, low, high, _, _ = overlap
     side = "BUY" if kind == "demand" else "SELL"
-    confirmed = _hourly_confirmation(hourly, side, low, high)
+    confirmed = _intraday_confirmation(hourly, side, low, high)
     if not confirmed:
         return Setup(symbol, side, "WATCH", price, np.nan, np.nan, 0, low, high,
-                     "Daily / 4H overlap found; waiting for completed 1H rejection confirmation.")
+                     "Daily / 4H overlap found; waiting for completed 15-minute rejection confirmation.")
     buffer = atr(hourly.tail(100)) * atr_buffer
     entry = price
     stop = low - buffer if side == "BUY" else high + buffer
@@ -180,7 +180,7 @@ def analyze(symbol: str, daily: pd.DataFrame, h4: pd.DataFrame,
         return Setup(symbol, side, "INVALID", entry, stop, target, rr, low, high,
                      "Risk/reward validation failed.")
     return Setup(symbol, side, "TRADE", entry, stop, target, rr, low, high,
-                 "1H rejection confirmed at same-side Daily / 4H overlap.")
+                 "15-minute rejection confirmed at same-side Daily / 4H overlap.")
 
 
 def analyze_symbol(symbol: str, period: str = "730d", min_rr: float = 3.0,
