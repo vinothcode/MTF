@@ -22,25 +22,25 @@ streamlit run app.py
 ## Current features
 
 - NSE ticker normalization (for example, `RELIANCE` becomes `RELIANCE.NS`).
-- Daily history and 15-minute intraday data from Yahoo Finance (intraday history limited to 60 days).
+- Daily history and 5-minute intraday data from Yahoo Finance (intraday history limited to 60 days).
 - 4H candles resampled from 5-minute candles.
 - Swing-based supply and demand zones.
 - Same-side Daily / 4H zone overlap selection.
-- Completed 15-minute rejection confirmation.
+- Completed 5-minute rejection confirmation.
 - ATR-buffered stop-loss and minimum 5R target.
 - Multi-symbol scanner, CSV export, chart view and session-only paper journal.
 
 ## Signal states
 
 - `TRADE`: overlap and 15-minute confirmation found; risk/reward check passed.
-- `WATCH`: overlap found, but 15-minute confirmation is absent.
+- `WATCH`: overlap found, but 5-minute confirmation is absent.
 - `NO SETUP`: no nearby same-side Daily / 4H overlap.
 - `INVALID`: risk/reward validation failed.
 - `DATA ERROR`: data could not be retrieved or processed.
 
 ## Important data limitations
 
-Yahoo Finance intraday history is limited and may vary by symbol. This app derives approximate 4H candles from 15-minute data, so 4H coverage is limited by the available intraday history. The 4H resampling is a clock-based approximation, not an exchange-session calendar. Verify candle boundaries and data quality before relying on signals.
+Yahoo Finance intraday history is limited and may vary by symbol. This app derives approximate 4H candles from 5-minute data, so 4H coverage is limited by the available intraday history. The 4H resampling is a clock-based approximation, not an exchange-session calendar. Verify candle boundaries and data quality before relying on signals.
 
 ## Risk and execution
 
