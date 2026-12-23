@@ -32,7 +32,7 @@ streamlit run app.py
 
 ## Signal states
 
-- `TRADE`: overlap and 15-minute confirmation found; risk/reward check passed.
+- `TRADE`: overlap and 5-minute confirmation found; risk/reward check passed.
 - `WATCH`: overlap found, but 5-minute confirmation is absent.
 - `NO SETUP`: no nearby same-side Daily / 4H overlap.
 - `INVALID`: risk/reward validation failed.
