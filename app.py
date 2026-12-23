@@ -11,15 +11,15 @@ from backtest_engine import run_backtest
 st.set_page_config(page_title="MTF | Supply & Demand", page_icon="📊", layout="wide")
 
 st.title("MTF — Multi-Timeframe Supply & Demand")
-st.caption("Daily zone → 4H overlap → completed 1H rejection → minimum 1:3 risk/reward")
+st.caption("Daily zone → 4H overlap → completed 15-minute rejection → minimum 1:5 risk/reward")
 
 with st.sidebar:
     st.header("Scanner settings")
     symbols_text = st.text_area("NSE symbols (comma or line separated)",
                                 "RELIANCE, TCS, HDFCBANK, INFY, ICICIBANK")
-    period = st.selectbox("Hourly history", ["730d", "365d", "180d"], index=0)
-    min_rr = st.number_input("Minimum risk/reward", min_value=3.0, max_value=10.0,
-                             value=3.0, step=0.5)
+    period = st.selectbox("15-minute history", ["60d", "30d", "15d"], index=0)
+    min_rr = st.number_input("Minimum risk/reward", min_value=5.0, max_value=10.0,
+                             value=5.0, step=0.5)
     atr_buffer = st.number_input("Stop ATR buffer", min_value=0.0, max_value=2.0,
                                  value=0.25, step=0.05)
     run_scan = st.button("Run MTF scan", type="primary", use_container_width=True)
@@ -86,7 +86,7 @@ with tab_chart:
         daily, h4, hourly = st.session_state.single_data
         view = hourly.tail(120)
         fig = go.Figure(data=[go.Candlestick(x=view.index, open=view.Open, high=view.High,
-                                              low=view.Low, close=view.Close, name="1H")])
+                                              low=view.Low, close=view.Close, name="15m")])
         if pd.notna(setup["zone_low"]) and pd.notna(setup["zone_high"]):
             fig.add_hrect(y0=setup["zone_low"], y1=setup["zone_high"],
                           fillcolor="rgba(30,160,90,0.18)" if setup["side"] == "BUY"
@@ -98,7 +98,7 @@ with tab_chart:
             fig.add_hline(y=setup["target"], line_dash="dash", line_color="green",
                           annotation_text="Target")
         fig.update_layout(height=520, xaxis_rangeslider_visible=False,
-                          title=f"{symbol.upper()} — 1H chart")
+                          title=f"{symbol.upper()} — 15-minute chart")
         st.plotly_chart(fig, use_container_width=True)
         if setup["status"] == "TRADE":
             qty = st.number_input("Paper quantity", min_value=1, value=1, step=1)
@@ -112,9 +112,9 @@ with tab_chart:
 
 with tab_backtest:
     st.subheader("Historical walk-forward backtest")
-    st.caption("Experiment C: require Daily and 4H swing structure to agree with the trade direction, in addition to zone overlap and completed 1H rejection. Baseline is run alongside for comparison.")
+    st.caption("Experiment C: require Daily and 4H swing structure to agree with the trade direction, in addition to zone overlap and completed 15-minute rejection. Baseline is run alongside for comparison.")
     bt_symbol = st.text_input("Backtest NSE symbol", "RELIANCE", key="bt_symbol")
-    bt_period = st.selectbox("Backtest data period", ["730d", "365d", "180d"], key="bt_period")
+    bt_period = st.selectbox("Backtest data period", ["60d", "30d", "15d"], key="bt_period")
     bt_limit = st.slider("Maximum hourly candles to replay", 500, 2500, 1800, 100)
     if st.button("Run historical backtest", type="primary", key="run_backtest"):
         try:
@@ -157,8 +157,8 @@ with tab_backtest:
 
         st.subheader("Experiment C — baseline comparison")
         comparison = pd.DataFrame([
-            {"Model": "A — Original overlap + 1H rejection", **backtest_stats(baseline)},
-            {"Model": "C — Daily + 4H trend alignment", **backtest_stats(filtered)}
+            {"Model": "A — Original overlap + 15m rejection", **backtest_stats(baseline)},
+            {"Model": "C — Daily + 4H trend alignment + 15m", **backtest_stats(filtered)}
         ])
         st.dataframe(comparison, use_container_width=True, hide_index=True)
         st.caption("Trend classification uses the two latest confirmed swing highs and swing lows: higher highs + higher lows = bullish; lower highs + lower lows = bearish. Mixed structure is neutral and is filtered out in Experiment C.")
@@ -224,7 +224,7 @@ with tab_backtest:
                 target_price = float(selected["target"])
                 fig_day = go.Figure(go.Candlestick(
                     x=day_view.index, open=day_view.Open, high=day_view.High,
-                    low=day_view.Low, close=day_view.Close, name="1H candles"
+                    low=day_view.Low, close=day_view.Close, name="15-minute candles"
                 ))
                 zone_color = "rgba(35,150,90,0.20)" if side == "BUY" else "rgba(210,65,65,0.20)"
                 fig_day.add_hrect(y0=zone_low, y1=zone_high, fillcolor=zone_color,
@@ -277,7 +277,7 @@ with tab_backtest:
             st.download_button("Download backtest CSV", trades.to_csv(index=False).encode("utf-8"),
                                st.session_state.bt_symbol_result + "_mtf_backtest.csv", "text/csv")
 
-        st.info("Simulation assumptions: one trade at a time; entry at the 1H signal close; fixed configured R target; no brokerage, taxes or slippage; stop is assumed first if stop and target are both touched in the same hourly candle. Open trades at sample end are marked to the final close.")
+        st.info("Simulation assumptions: one trade at a time; entry at the 15-minute signal close; fixed configured R target; no brokerage, taxes or slippage; stop is assumed first if stop and target are both touched in the same hourly candle. Open trades at sample end are marked to the final close.")
 
 with tab_paper:
     st.subheader("Paper trading journal")
@@ -297,7 +297,7 @@ with tab_rules:
 3. **1H:** use the latest completed hourly candle only; require bullish rejection for demand or bearish rejection for supply.
 4. **Entry:** latest available hourly close after confirmation.
 5. **Stop-loss:** outside the overlap boundary plus an ATR buffer.
-6. **Target:** at least 3R from entry. Setups failing this check are invalid.
+6. **Target:** at least 5R from entry. Setups failing this check are invalid.
 7. **No overlap:** no trade. **Overlap without 1H confirmation:** WATCH only.
 8. **Execution:** paper journal only; no broker orders are sent.
 """)
