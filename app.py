@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from mtf_engine import analyze_symbol, find_zones, download_data
+from mtf_engine import analyze_symbol, find_zones, download_data, detect_harmonic_patterns
 from backtest_engine import run_backtest
 
 st.set_page_config(page_title="MTF | Supply & Demand", page_icon="📊", layout="wide")
@@ -30,6 +30,27 @@ if "paper_trades" not in st.session_state:
 tab_scan, tab_chart, tab_backtest, tab_paper, tab_rules = st.tabs(
     ["Scanner", "Symbol analysis", "Backtest", "Paper journal", "Strategy rules"]
 )
+
+
+def add_harmonic_overlays(fig, candles, patterns, day_only=None):
+    """Draw X-A-B-C-D legs and labels for detected completed 5-minute patterns."""
+    for pattern in patterns:
+        if day_only is not None and pd.Timestamp(pattern["completion_time"]).date() != pd.Timestamp(day_only).date():
+            continue
+        points = pattern["points"]
+        fig.add_trace(go.Scatter(
+            x=[p[0] for p in points], y=[p[1] for p in points],
+            mode="lines+markers+text", text=["X", "A", "B", "C", "D"],
+            textposition="top center", name=f'{pattern["name"]} {pattern["side"]}',
+            line=dict(width=2, dash="dot"),
+            marker=dict(size=8, symbol="diamond")
+        ))
+        fig.add_annotation(
+            x=points[-1][0], y=points[-1][1],
+            text=f'{pattern["name"]} {pattern["side"]}',
+            showarrow=True, arrowhead=2, ax=35, ay=-35
+        )
+    return fig
 
 def parse_symbols(raw: str) -> list[str]:
     return list(dict.fromkeys(x.strip().upper().replace(".NS", "")
@@ -92,6 +113,8 @@ with tab_chart:
                           fillcolor="rgba(30,160,90,0.18)" if setup["side"] == "BUY"
                           else "rgba(220,70,70,0.18)", line_width=0,
                           annotation_text="Daily / 4H overlap")
+        patterns = detect_harmonic_patterns(intraday, lookback=240)
+        add_harmonic_overlays(fig, view, patterns)
         if pd.notna(setup["stop"]):
             fig.add_hline(y=setup["stop"], line_dash="dash", line_color="red",
                           annotation_text="Stop")
@@ -249,6 +272,10 @@ with tab_backtest:
                         mode="markers+text", text=["EXIT"], textposition="bottom center",
                         marker=dict(symbol="x", size=13, color="black"), name="Exit"
                     ))
+                # Detect patterns completed on the selected entry day, with preceding 5m context.
+                history_to_day = h1.loc[h1.index <= day_end].tail(240)
+                day_patterns = detect_harmonic_patterns(history_to_day, lookback=240)
+                add_harmonic_overlays(fig_day, day_view, day_patterns, day_only=entry_ts)
                 fig_day.update_layout(
                     title=f"{st.session_state.bt_symbol_result} — {side} setup — "
                           f"{pd.Timestamp(selected['entry_time']).strftime('%d %b %Y')}",
