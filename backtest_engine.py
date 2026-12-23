@@ -1,4 +1,4 @@
-"""Walk-forward backtest for Daily/4H supply-demand overlap + 1H rejection."""
+"""Walk-forward backtest for Daily/4H overlap + 15-minute rejection."""
 from __future__ import annotations
 
 import numpy as np
@@ -55,10 +55,10 @@ def _rejection(candle: pd.Series, side: str, low: float, high: float) -> bool:
 
 
 def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
-                 min_rr: float = 3.0, atr_buffer: float = 0.25,
+                 min_rr: float = 5.0, atr_buffer: float = 0.25,
                  max_bars: int = 2500,
                  require_trend_alignment: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """No-lookahead walk-forward simulation. Entries occur at signal-bar close."""
+    """No-lookahead walk-forward simulation on 15-minute bars. Entries occur at signal-bar close."""
     h1 = hourly.tail(max_bars).copy()
     trades = []
     i = 350
