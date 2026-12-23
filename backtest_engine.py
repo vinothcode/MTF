@@ -1,4 +1,4 @@
-"""Walk-forward backtest for Daily/4H overlap + 15-minute rejection."""
+"""Walk-forward backtest for Daily/4H overlap + 5-minute rejection."""
 from __future__ import annotations
 
 import numpy as np
@@ -7,14 +7,14 @@ import pandas as pd
 from mtf_engine import atr, find_zones, best_overlap
 
 
-def _resample_4h(hourly: pd.DataFrame) -> pd.DataFrame:
+def _resample_4h(intraday: pd.DataFrame) -> pd.DataFrame:
     return hourly.resample("4h", origin="start_day").agg({
         "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"
     }).dropna()
 
 
-def _daily_history_before(daily: pd.DataFrame, hourly_timestamp) -> pd.DataFrame:
-    """Return completed daily candles before the hourly session, with aligned datetime types."""
+def _daily_history_before(daily: pd.DataFrame, bar_timestamp) -> pd.DataFrame:
+    """Return completed daily candles before the intraday session, with aligned datetime types."""
     d = daily.copy()
     d_index = pd.DatetimeIndex(pd.to_datetime(d.index))
     if d_index.tz is not None:
@@ -58,8 +58,8 @@ def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
                  min_rr: float = 5.0, atr_buffer: float = 0.25,
                  max_bars: int = 2500,
                  require_trend_alignment: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """No-lookahead walk-forward simulation on 15-minute bars. Entries occur at signal-bar close."""
-    h1 = hourly.tail(max_bars).copy()
+    """No-lookahead walk-forward simulation on 5-minute bars. Entries occur at signal-bar close."""
+    bars = hourly.tail(max_bars).copy()
     trades = []
     i = 350
     while i < len(h1) - 2:
