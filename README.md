@@ -2,7 +2,7 @@
 
 A clean Python + Streamlit NSE stock scanner based on one strategy only:
 
-**Daily supply/demand zone → 4H same-side overlap → completed 15-minute rejection → minimum 1:5 risk/reward.**
+**Daily supply/demand zone → 4H same-side overlap → completed 5-minute rejection → minimum 1:5 risk/reward.**
 
 ## Run locally
 
@@ -23,7 +23,7 @@ streamlit run app.py
 
 - NSE ticker normalization (for example, `RELIANCE` becomes `RELIANCE.NS`).
 - Daily history and 15-minute intraday data from Yahoo Finance (intraday history limited to 60 days).
-- 4H candles resampled from hourly candles.
+- 4H candles resampled from 5-minute candles.
 - Swing-based supply and demand zones.
 - Same-side Daily / 4H zone overlap selection.
 - Completed 15-minute rejection confirmation.
