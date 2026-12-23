@@ -27,7 +27,7 @@ with st.sidebar:
 if "paper_trades" not in st.session_state:
     st.session_state.paper_trades = []
 
-tab_scan, tab_chart, tab_paper, tab_rules = st.tabs(
+tab_scan, tab_chart, tab_backtest, tab_paper, tab_rules = st.tabs(
     ["Scanner", "Symbol analysis", "Backtest", "Paper journal", "Strategy rules"]
 )
 
