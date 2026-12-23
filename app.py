@@ -105,7 +105,7 @@ with tab_chart:
         c2.metric("Stop-loss", "—" if pd.isna(setup["stop"]) else f"₹{setup['stop']:.2f}")
         c3.metric("Target", "—" if pd.isna(setup["target"]) else f"₹{setup['target']:.2f}")
         daily, h4, intraday = st.session_state.single_data
-        view = intraday.tail(120)
+        view = intraday.tail(480)
         fig = go.Figure(data=[go.Candlestick(x=view.index, open=view.Open, high=view.High,
                                               low=view.Low, close=view.Close, name="5m")])
         if pd.notna(setup["zone_low"]) and pd.notna(setup["zone_high"]):
@@ -113,7 +113,7 @@ with tab_chart:
                           fillcolor="rgba(30,160,90,0.18)" if setup["side"] == "BUY"
                           else "rgba(220,70,70,0.18)", line_width=0,
                           annotation_text="Daily / 4H overlap")
-        patterns = detect_harmonic_patterns(intraday, lookback=240)
+        patterns = detect_harmonic_patterns(intraday, lookback=480)
         add_harmonic_overlays(fig, view, patterns)
         if pd.notna(setup["stop"]):
             fig.add_hline(y=setup["stop"], line_dash="dash", line_color="red",
@@ -232,7 +232,7 @@ with tab_backtest:
                 entry_ts = entry_ts.tz_localize(None)
             day_start = entry_ts.normalize()
             day_end = day_start + pd.Timedelta(days=1)
-            day_view = h1.loc[(h1.index >= day_start) & (h1.index < day_end)].copy()
+            day_view = h1.loc[h1.index < day_end].tail(480).copy()
             # Include the preceding session's candles if the data feed has few bars for the entry date.
             if len(day_view) < 3:
                 day_view = h1.loc[h1.index <= entry_ts].tail(12)
@@ -273,8 +273,8 @@ with tab_backtest:
                         marker=dict(symbol="x", size=13, color="black"), name="Exit"
                     ))
                 # Detect patterns completed on the selected entry day, with preceding 5m context.
-                history_to_day = h1.loc[h1.index <= day_end].tail(240)
-                day_patterns = detect_harmonic_patterns(history_to_day, lookback=240)
+                history_to_day = h1.loc[h1.index < day_end].tail(480)
+                day_patterns = detect_harmonic_patterns(history_to_day, lookback=480)
                 add_harmonic_overlays(fig_day, day_view, day_patterns, day_only=entry_ts)
                 fig_day.update_layout(
                     title=f"{st.session_state.bt_symbol_result} — {side} setup — "
