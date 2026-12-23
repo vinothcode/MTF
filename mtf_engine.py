@@ -155,24 +155,21 @@ def _intraday_confirmation(intraday: pd.DataFrame, side: str, low: float, high: 
 
 
 
-def detect_harmonic_patterns(intraday: pd.DataFrame, lookback: int = 240) -> list[dict]:
-    """Detect completed XABCD harmonic structures from confirmed 5-minute swing pivots."""
-    data = intraday.tail(lookback)
+def detect_harmonic_patterns(intraday: pd.DataFrame, lookback: int = 480) -> list[dict]:
+    """Detect completed XABCD patterns on 5-minute candles using confirmed swing pivots."""
+    data = intraday.tail(lookback).copy()
     if len(data) < 30:
         return []
     highs, lows = data["High"].to_numpy(), data["Low"].to_numpy()
     pivots = []
-    width = 3
+    width = 2
     for i in range(width, len(data) - width):
+        # Strictly confirmed local extrema; the right-side bars prevent repainting.
         is_high = highs[i] >= max(highs[i-width:i+width+1])
         is_low = lows[i] <= min(lows[i-width:i+width+1])
-        if is_high and is_low:
+        if is_high == is_low:
             continue
-        if is_high:
-            pivots.append((i, float(highs[i]), "H"))
-        elif is_low:
-            pivots.append((i, float(lows[i]), "L"))
-    # Keep alternating pivots, retaining the more extreme point in a same-side run.
+        pivots.append((i, float(highs[i] if is_high else lows[i]), "H" if is_high else "L"))
     alternating = []
     for p in pivots:
         if alternating and alternating[-1][2] == p[2]:
@@ -180,12 +177,9 @@ def detect_harmonic_patterns(intraday: pd.DataFrame, lookback: int = 240) -> lis
                 alternating[-1] = p
         else:
             alternating.append(p)
-    if len(alternating) < 5:
-        return []
     patterns = []
-    # Evaluate recent XABCD windows, allowing a completed pattern per D pivot.
-    for end in range(4, len(alternating)):
-        pts = alternating[end-4:end+1]
+    for end_idx in range(4, len(alternating)):
+        pts = alternating[end_idx-4:end_idx+1]
         kinds = "".join(p[2] for p in pts)
         if kinds not in ("HLHLH", "LHLHL"):
             continue
@@ -196,16 +190,16 @@ def detect_harmonic_patterns(intraday: pd.DataFrame, lookback: int = 240) -> lis
             continue
         r_ab, r_bc, r_cd, r_ad = ab/xa, bc/ab, cd/bc, ad/xa
         name = None
-        # Ratio bands are deliberately tolerant for noisy 5-minute candles.
-        if 0.58 <= r_ab <= 0.68 and 0.35 <= r_bc <= 0.90 and 1.10 <= r_cd <= 1.75 and 0.72 <= r_ad <= 0.86:
+        # Broad screening bands for 5-minute volatility; confirm exact ratios before trading.
+        if 0.55 <= r_ab <= 0.70 and 0.30 <= r_bc <= 0.95 and 1.00 <= r_cd <= 1.90 and 0.68 <= r_ad <= 0.90:
             name = "Gartley"
-        elif 0.35 <= r_ab <= 0.55 and 0.35 <= r_bc <= 0.90 and 1.50 <= r_cd <= 2.90 and 0.82 <= r_ad <= 0.95:
+        elif 0.30 <= r_ab <= 0.60 and 0.30 <= r_bc <= 0.95 and 1.30 <= r_cd <= 3.20 and 0.78 <= r_ad <= 1.05:
             name = "Bat"
-        elif 0.72 <= r_ab <= 0.88 and 0.35 <= r_bc <= 0.90 and 1.50 <= r_cd <= 2.90 and 1.20 <= r_ad <= 1.75:
+        elif 0.68 <= r_ab <= 0.90 and 0.30 <= r_bc <= 0.95 and 1.30 <= r_cd <= 3.20 and 1.05 <= r_ad <= 1.90:
             name = "Butterfly"
-        elif 0.35 <= r_ab <= 0.70 and 0.35 <= r_bc <= 0.90 and 2.00 <= r_cd <= 4.00 and 1.45 <= r_ad <= 1.80:
+        elif 0.30 <= r_ab <= 0.75 and 0.30 <= r_bc <= 0.95 and 1.80 <= r_cd <= 4.20 and 1.30 <= r_ad <= 2.00:
             name = "Crab"
-        elif 0.35 <= r_ab <= 0.70 and 1.00 <= r_bc <= 1.70 and 1.00 <= r_cd <= 2.00:
+        elif 0.30 <= r_ab <= 0.75 and 0.85 <= r_bc <= 1.80 and 0.85 <= r_cd <= 2.20:
             name = "Shark"
         if name:
             patterns.append({
@@ -215,11 +209,8 @@ def detect_harmonic_patterns(intraday: pd.DataFrame, lookback: int = 240) -> lis
                 "ratios": {"AB_XA": round(r_ab, 3), "BC_AB": round(r_bc, 3),
                            "CD_BC": round(r_cd, 3), "AD_XA": round(r_ad, 3)}
             })
-    # Deduplicate by D timestamp and pattern; keep the latest 12 completed patterns.
-    unique = {}
-    for p in patterns:
-        unique[(p["name"], p["completion_time"])] = p
-    return list(unique.values())[-12:]
+    unique = {(p["name"], p["completion_time"]): p for p in patterns}
+    return list(unique.values())[-30:]
 
 
 def analyze(symbol: str, daily: pd.DataFrame, h4: pd.DataFrame,
