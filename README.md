@@ -33,14 +33,14 @@ streamlit run app.py
 ## Signal states
 
 - `TRADE`: overlap and 15-minute confirmation found; risk/reward check passed.
-- `WATCH`: overlap found, but 1H confirmation is absent.
+- `WATCH`: overlap found, but 15-minute confirmation is absent.
 - `NO SETUP`: no nearby same-side Daily / 4H overlap.
 - `INVALID`: risk/reward validation failed.
 - `DATA ERROR`: data could not be retrieved or processed.
 
 ## Important data limitations
 
-Yahoo Finance intraday history is limited and may vary by symbol. This app derives 4H candles from 1H data, so 4H coverage is limited by the available hourly history. The 4H resampling is a clock-based approximation, not an exchange-session calendar. Verify candle boundaries and data quality before relying on signals.
+Yahoo Finance intraday history is limited and may vary by symbol. This app derives approximate 4H candles from 15-minute data, so 4H coverage is limited by the available intraday history. The 4H resampling is a clock-based approximation, not an exchange-session calendar. Verify candle boundaries and data quality before relying on signals.
 
 ## Risk and execution
 
