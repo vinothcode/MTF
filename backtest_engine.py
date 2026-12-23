@@ -27,6 +27,23 @@ def _daily_history_before(daily: pd.DataFrame, hourly_timestamp) -> pd.DataFrame
     return d.loc[d.index < cutoff]
 
 
+def _structure_trend(zones) -> str:
+    """Classify structure from the two latest confirmed swing highs and lows."""
+    supplies = sorted((z for z in zones if z.kind == "supply"), key=lambda z: z.timestamp)
+    demands = sorted((z for z in zones if z.kind == "demand"), key=lambda z: z.timestamp)
+    if len(supplies) < 2 or len(demands) < 2:
+        return "NEUTRAL"
+    prev_high = (supplies[-2].low + supplies[-2].high) / 2
+    last_high = (supplies[-1].low + supplies[-1].high) / 2
+    prev_low = (demands[-2].low + demands[-2].high) / 2
+    last_low = (demands[-1].low + demands[-1].high) / 2
+    if last_high > prev_high and last_low > prev_low:
+        return "BULLISH"
+    if last_high < prev_high and last_low < prev_low:
+        return "BEARISH"
+    return "NEUTRAL"
+
+
 def _rejection(candle: pd.Series, side: str, low: float, high: float) -> bool:
     touched = float(candle["Low"]) <= high and float(candle["High"]) >= low
     body = abs(float(candle["Close"]) - float(candle["Open"]))
@@ -39,7 +56,8 @@ def _rejection(candle: pd.Series, side: str, low: float, high: float) -> bool:
 
 def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
                  min_rr: float = 3.0, atr_buffer: float = 0.25,
-                 max_bars: int = 2500) -> tuple[pd.DataFrame, pd.DataFrame]:
+                 max_bars: int = 2500,
+                 require_trend_alignment: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
     """No-lookahead walk-forward simulation. Entries occur at signal-bar close."""
     h1 = hourly.tail(max_bars).copy()
     trades = []
@@ -61,6 +79,14 @@ def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
             continue
         kind, zlow, zhigh, _, _ = overlap
         side = "BUY" if kind == "demand" else "SELL"
+        daily_trend = _structure_trend(dz)
+        h4_trend = _structure_trend(hz)
+        required_trend = "BULLISH" if side == "BUY" else "BEARISH"
+        if require_trend_alignment and not (
+            daily_trend == required_trend and h4_trend == required_trend
+        ):
+            i += 1
+            continue
         candle = h1.iloc[i]
         if not _rejection(candle, side, zlow, zhigh):
             i += 1
@@ -102,6 +128,8 @@ def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
             "symbol": symbol, "side": side, "entry_time": ts, "exit_time": h1.index[exit_i],
             "entry": entry, "stop": stop, "target": target, "exit": exit_price,
             "zone_low": zlow, "zone_high": zhigh, "result": outcome,
+            "daily_trend": daily_trend, "h4_trend": h4_trend,
+            "trend_aligned": daily_trend == required_trend and h4_trend == required_trend,
             "R_multiple": round(float(pnl_r), 3)
         })
         # One position at a time; resume after its exit.
