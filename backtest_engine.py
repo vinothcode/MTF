@@ -13,6 +13,20 @@ def _resample_4h(hourly: pd.DataFrame) -> pd.DataFrame:
     }).dropna()
 
 
+def _daily_history_before(daily: pd.DataFrame, hourly_timestamp) -> pd.DataFrame:
+    """Return completed daily candles before the hourly session, with aligned datetime types."""
+    d = daily.copy()
+    d_index = pd.DatetimeIndex(pd.to_datetime(d.index))
+    if d_index.tz is not None:
+        d_index = d_index.tz_localize(None)
+    d.index = d_index.astype("datetime64[ns]")
+    cutoff = pd.Timestamp(hourly_timestamp)
+    if cutoff.tzinfo is not None:
+        cutoff = cutoff.tz_localize(None)
+    cutoff = cutoff.normalize().to_datetime64().astype("datetime64[ns]")
+    return d.loc[d.index < cutoff]
+
+
 def _rejection(candle: pd.Series, side: str, low: float, high: float) -> bool:
     touched = float(candle["Low"]) <= high and float(candle["High"]) >= low
     body = abs(float(candle["Close"]) - float(candle["Open"]))
@@ -32,7 +46,7 @@ def run_backtest(symbol: str, daily: pd.DataFrame, hourly: pd.DataFrame,
     i = 350
     while i < len(h1) - 2:
         ts = h1.index[i]
-        d_hist = daily.loc[daily.index < ts.normalize()]
+        d_hist = _daily_history_before(daily, ts)
         h_hist = h1.iloc[:i + 1]
         if len(d_hist) < 40 or len(h_hist) < 100:
             i += 1
